@@ -14,9 +14,9 @@ mod translate;
 #[cfg(windows)]
 mod warm;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -26,8 +26,18 @@ use clap::{Parser, Subcommand, ValueEnum};
     about = "Run an Xbox Series title natively on Windows"
 )]
 struct Cli {
+    /// Root for derived data (shader cache, pipeline book). Overrides
+    /// `VICTORY_CACHE_DIR` and `[paths].cache_dir`.
+    #[arg(long, global = true)]
+    cache_dir: Option<PathBuf>,
+    /// Root for what titles write and keep (saves). Overrides
+    /// `VICTORY_DATA_DIR` and `[paths].data_dir`.
+    #[arg(long, global = true)]
+    data_dir: Option<PathBuf>,
+    /// Without a command, runs `game_scarlett_master.exe` beside victory.exe
+    /// (cache and data dirs from `--cache-dir` / `--data-dir`).
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -142,7 +152,9 @@ enum Command {
     },
     /// Prepare, map and bind a title executable; with --execute, run it.
     Run {
-        exe: PathBuf,
+        /// The title executable; without it, `game_scarlett_master.exe`
+        /// beside victory.exe.
+        exe: Option<PathBuf>,
         /// What unimplemented imports do when called.
         #[arg(long, value_enum, default_value_t = Unimplemented::Trap)]
         unimplemented: Unimplemented,
@@ -180,15 +192,105 @@ enum Console {
     SeriesS,
 }
 
+/// The title to run: the path given, else `game_scarlett_master.exe` beside
+/// victory.exe (where the shipping build is meant to live). Its folder is
+/// the game directory unless one is configured.
+fn title_executable(exe: Option<PathBuf>) -> Result<PathBuf> {
+    let (exe, beside) = match exe {
+        Some(exe) => (exe, false),
+        None => {
+            let dir = std::env::current_exe()
+                .context("finding victory.exe")?
+                .parent()
+                .map(Path::to_path_buf)
+                .context("victory.exe has no folder")?;
+            let exe = dir.join("game_scarlett_master.exe");
+            anyhow::ensure!(
+                exe.is_file(),
+                "no game_scarlett_master.exe beside {}; pass the title executable to `run`",
+                dir.display()
+            );
+            (exe, true)
+        }
+    };
+    // Only the title found beside victory.exe makes its folder the game
+    // directory; a path given to `run` leaves the configuration alone.
+    if beside
+        && std::env::var_os("VICTORY_GAME_DIR").is_none()
+        && let Some(dir) = exe.parent()
+    {
+        // SAFETY: called before the runtime starts its threads.
+        unsafe { std::env::set_var("VICTORY_GAME_DIR", dir) };
+    }
+    Ok(exe)
+}
+
+/// The switches the fork's own launcher (`scripts/play.ps1`) sets: without
+/// them THIN lists, joined submissions, the relay's landings and the card's
+/// steps stay off, which is several times slower. A value already set, or a
+/// plain `0`, wins.
+fn play_defaults() {
+    const ON: &[(&str, &str)] = &[
+        ("VICTORY_TEXTURE_NO_WAIT", "1"),
+        ("VICTORY_RELAY", "2"),
+        ("VICTORY_WIDE_BACK", "1"),
+        ("VICTORY_CARD_REHASH_RUNS", "1"),
+        ("VICTORY_JOIN_COPIES", "1"),
+        ("VICTORY_INDIRECT_WINDOW", "1"),
+        ("VICTORY_RELAY_COPY", "1"),
+        ("VICTORY_CARD_STEPS", "2"),
+        ("VICTORY_INDIRECT_BATCH", "2"),
+        ("VICTORY_MAP_THREADS", "1"),
+        ("VICTORY_TITLE_PRIORITIES", "0"),
+        ("VICTORY_CARD_AWAKE", "1"),
+        ("VICTORY_SHOW_AFTER", "1"),
+        ("VICTORY_THIN", "1"),
+        ("VICTORY_JOIN_PARTS", "8"),
+        ("VICTORY_UPLOAD_AHEAD", "1"),
+    ];
+    for &(name, value) in ON {
+        if std::env::var_os(name).is_none() {
+            // SAFETY: called before the runtime starts its threads.
+            unsafe { std::env::set_var(name, value) };
+        }
+    }
+}
+
 fn main() -> Result<()> {
-    victory_core::logging::init("info");
-    // The audio recorder `run` starts for `VICTORY_AUDIO_CAPTURE`.
+    // A plain release build keeps its log quiet unless `VICTORY_LOG` asks
+    // otherwise.
+    victory_core::logging::init(if cfg!(feature = "diagnostics") {
+        "info"
+    } else {
+        "error"
+    });
+    // The audio recorder `run` starts for `VICTORY_AUDIO_CAPTURE` (no
+    // arguments: decided before the command line is parsed).
     #[cfg(all(windows, feature = "diagnostics"))]
     if victory_hle::modules::audio::capture::child() {
         return Ok(());
     }
     let cli = Cli::parse();
-    match cli.command {
+    // Paths given on the command line win over the environment and the
+    // config file. Set before any thread exists (main is single-threaded).
+    if let Some(dir) = cli.cache_dir.as_ref() {
+        // SAFETY: no other thread reads the environment yet.
+        unsafe { std::env::set_var("VICTORY_CACHE_DIR", dir) };
+    }
+    if let Some(dir) = cli.data_dir.as_ref() {
+        // SAFETY: no other thread reads the environment yet.
+        unsafe { std::env::set_var("VICTORY_DATA_DIR", dir) };
+    }
+    // Without a command: run the title beside victory.exe.
+    let command = cli.command.unwrap_or_else(|| Command::Run {
+        exe: None,
+        unimplemented: Unimplemented::Zero,
+        strict: false,
+        execute: true,
+        console: Console::SeriesX,
+        title_args: Vec::new(),
+    });
+    match command {
         Command::Inspect {
             file,
             imports,
@@ -238,6 +340,8 @@ fn main() -> Result<()> {
             console,
             title_args,
         } => {
+            let exe = title_executable(exe)?;
+            play_defaults();
             victory_hle::runtime::set_title_args(title_args);
             run::run(&exe, unimplemented, strict, execute, console)
         }
