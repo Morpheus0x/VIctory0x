@@ -1,35 +1,31 @@
 @echo off
-rem Runs victory.exe for this baseline. <game-dir> and <data-dir> are required;
-rem the repository is the current directory unless given as the third argument.
-rem A final `cap` argument saves the frame a display change (the in-game
-rem phone) presents, with its pass list and render targets, to <data-dir>\capture.
+rem Runs victory.exe with one path: the victory-data folder that holds
+rem cache\, data\ (saves), logs\ and cap\. The game is in that folder's
+rem parent; the repository is this script's folder.
 setlocal EnableExtensions
-if "%~2"=="" goto usage
-set "GAMEDIR=%~1"
-for %%I in ("%GAMEDIR%\.") do set "GAMEDIR=%%~fI"
-set "GAME=%GAMEDIR%\game_scarlett_master.exe"
-set "DATA=%~2"
+if "%~1"=="" goto usage
+set "DATA=%~1"
 for %%I in ("%DATA%\.") do set "DATA=%%~fI"
-set "REPO=%~3"
-if /i "%~3"=="cap" set "REPO="
-if not defined REPO set "REPO=%CD%"
-set "CAP="
-if /i "%~3"=="cap" set "CAP=1"
-if /i "%~4"=="cap" set "CAP=1"
+set "GAMEDIR=%DATA%\.."
+for %%I in ("%GAMEDIR%") do set "GAMEDIR=%%~fI"
+set "GAME=%GAMEDIR%\game_scarlett_master.exe"
+set "REPO=%~dp0"
+for %%I in ("%REPO%.") do set "REPO=%%~fI"
 set "CACHE=%DATA%\cache"
 set "DATADIR=%DATA%\data"
 set "LOGS=%DATA%\logs"
+set "CAP=%DATA%\cap"
 set "EXE=%REPO%\target\diag\victory.exe"
 
 if not exist "%GAME%" (
-  echo [!] game_scarlett_master.exe not found in %GAMEDIR%
+  echo [!] game_scarlett_master.exe not found in %GAMEDIR% - that is the folder above %DATA%
   exit /b 2
 )
 if not exist "%EXE%" (
   echo [!] %EXE% not found - run build.bat first
   exit /b 2
 )
-for %%D in ("%DATA%" "%CACHE%" "%DATADIR%" "%LOGS%") do if not exist "%%~D" mkdir "%%~D"
+for %%D in ("%CACHE%" "%DATADIR%" "%LOGS%" "%CAP%") do if not exist "%%~D" mkdir "%%~D"
 set "BRANCH=dev"
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%T"
 set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
@@ -37,13 +33,10 @@ set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
 goto body
 
 :usage
-echo usage: %~nx0 ^<game-dir^> ^<data-dir^> [repo^|cap] [cap]
+echo usage: %~nx0 ^<victory-data^>
 echo.
-echo   game-dir   folder holding game_scarlett_master.exe
-echo   data-dir   root for cache, data (saves) and logs
-echo   repo       repository root (default: the current directory)
-echo   cap        save the phone/display-change frame and its passes to
-echo              ^<data-dir^>\capture (also works with repo omitted)
+echo   victory-data   folder holding cache\, data\, logs\ and cap\
+echo                  (the game is in its parent folder)
 exit /b 2
 
 :body
@@ -51,6 +44,10 @@ exit /b 2
 set "VICTORY_GAME_DIR=%GAMEDIR%"
 set "VICTORY_CACHE_DIR=%CACHE%"
 set "VICTORY_DATA_DIR=%DATADIR%"
+rem The frame a display change (the in-game phone) presents is saved, with
+rem its pass list and render targets, to cap\ (only that frame).
+set "VICTORY_CAPTURE=%CAP%"
+set "VICTORY_CAPTURE_ONLY=1"
 rem Quiet, but keep the 5-second frame breakdown and the title's own frame
 rem timer: that is this base's replacement for the old frame.log.
 if not defined VICTORY_LOG set VICTORY_LOG=warn,victory_gpu::host=info,victory_gpu::queue=info
@@ -82,13 +79,6 @@ set VICTORY_WINDOW_MAX=1920x1080
 rem Record the pipelines the title creates, so `victory warm --used` can make
 rem them ahead of later runs (one entry per new pipeline; tiny).
 set VICTORY_PIPELINE_BOOK=1
-rem `cap`: the frame a display change (the phone) presents is saved, with
-rem its pass list and render targets, inside the data root.
-if defined CAP (
-  set "VICTORY_CAPTURE=%DATA%\capture"
-  if not exist "%VICTORY_CAPTURE%" mkdir "%VICTORY_CAPTURE%"
-  echo [cap] frames and pass lists to %VICTORY_CAPTURE%
-)
 
 set "STAMP=%CACHE%\warm.sha"
 for /f %%H in ('powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%EXE%').Hash.ToLower()"') do set "SHA=%%H"
@@ -122,4 +112,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$enc = New-Object -TypeN
 echo.
 echo exit %ERRORLEVEL%
 echo run log: %LOG%
+echo capture: %CAP%
 endlocal & exit /b %ERRORLEVEL%
