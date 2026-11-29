@@ -4930,7 +4930,15 @@ pub(crate) fn placed_texture(view: &View) -> Option<View> {
         return None;
     }
     let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
-    let texture = crate::resource::texture_at(address, resource)?;
+    // A view with no address (words 10 and 11 zero: the phone's video
+    // surface is handed to us so, 1024x512, format 99) cannot be found by
+    // address; the texture was made by the view that names it, so look it
+    // up by its description instead.
+    let texture = if address == 0 {
+        crate::resource::texture_for_desc(resource)?
+    } else {
+        crate::resource::texture_at(address, resource)?
+    };
     if !*unordered {
         // A read of a tiled texture needs the level its view shows.
         crate::resource::want_level(texture, crate::resource::first_mip(desc));
