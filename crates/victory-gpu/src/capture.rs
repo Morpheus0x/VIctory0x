@@ -61,29 +61,6 @@ pub(crate) fn hotkey() {
     });
 }
 
-/// Adds one line per draw to `frame-<n>-draws.txt` for a listed frame: the
-/// count, topology, pipeline hash and targets, without the slot listing
-/// (`frame-<n>-ops.txt` has that): a small file to find the phone's draw in.
-#[cfg(feature = "diagnostics")]
-pub(crate) fn draw(line: &str) {
-    use std::io::Write;
-    let frame = crate::queue::presented() + 1;
-    if !listed(frame) {
-        return;
-    }
-    let Some(folder) = folder() else {
-        return;
-    };
-    let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(folder.join(format!("frame-{frame}-draws.txt")))
-    else {
-        return;
-    };
-    let _ = writeln!(file, "{line}");
-}
-
 /// Frames listed in `VICTORY_CAPTURE_FRAMES` (comma-separated): saved
 /// too, and their draws traced at debug level.
 pub(crate) fn listed(n: u64) -> bool {

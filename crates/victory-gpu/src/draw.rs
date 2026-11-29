@@ -3709,9 +3709,6 @@ impl State {
         if logged {
             tracing::debug!("draw {line}");
         }
-        if listed {
-            crate::capture::draw(&line);
-        }
         let mut frame = FRAME.lock().unwrap_or_else(|e| e.into_inner());
         if frame.len() < 256 {
             frame.push(line);
