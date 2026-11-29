@@ -1354,7 +1354,11 @@ extern "system" fn suspend(_: This, _flags: u32) -> HRESULT {
     // traced (its ops and targets): the phone's own pass, without knowing
     // its frame number beforehand.
     #[cfg(feature = "diagnostics")]
-    crate::capture::force();
+    if crate::capture::folder().is_some() {
+        let frame = presented() + 1;
+        tracing::info!(frame, "display change (SuspendX): capturing the next presented frame");
+        crate::capture::force();
+    }
     S_OK
 }
 

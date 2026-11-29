@@ -81,6 +81,9 @@ rem The frame a display change (the in-game phone) presents is saved, with
 rem its pass list and render targets, to cap\ (only that frame).
 set "VICTORY_CAPTURE=%CAP%"
 set "VICTORY_CAPTURE_ONLY=1"
+rem Also a picture every 30 frames (~2 s): the phone's frame is found even
+rem if its display change does not go through the queue's SuspendX.
+set VICTORY_CAPTURE_EVERY=30
 
 set "STAMP=%CACHE%\warm.sha"
 for /f %%H in ('powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%EXE%').Hash.ToLower()"') do set "SHA=%%H"
