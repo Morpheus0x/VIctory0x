@@ -1,6 +1,8 @@
 @echo off
 rem Runs victory.exe for this baseline. <game-dir> and <data-dir> are required;
 rem the repository is the current directory unless given as the third argument.
+rem The frame a display change (the in-game phone) presents is saved, with its
+rem pass list and render targets, to <data-dir>\cap.
 setlocal EnableExtensions
 if "%~2"=="" goto usage
 set "GAMEDIR=%~1"
@@ -13,6 +15,7 @@ if not defined REPO set "REPO=%CD%"
 set "CACHE=%DATA%\cache"
 set "DATADIR=%DATA%\data"
 set "LOGS=%DATA%\logs"
+set "CAP=%DATA%\cap"
 set "EXE=%REPO%\target\diag\victory.exe"
 
 if not exist "%GAME%" (
@@ -23,7 +26,7 @@ if not exist "%EXE%" (
   echo [!] %EXE% not found - run build.bat first
   exit /b 2
 )
-for %%D in ("%DATA%" "%CACHE%" "%DATADIR%" "%LOGS%") do if not exist "%%~D" mkdir "%%~D"
+for %%D in ("%DATA%" "%CACHE%" "%DATADIR%" "%LOGS%" "%CAP%") do if not exist "%%~D" mkdir "%%~D"
 set "BRANCH=dev"
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%T"
 set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
@@ -34,7 +37,7 @@ goto body
 echo usage: %~nx0 ^<game-dir^> ^<data-dir^> [repo]
 echo.
 echo   game-dir   folder holding game_scarlett_master.exe
-echo   data-dir   root for cache, data (saves) and logs
+echo   data-dir   root for cache, data (saves), logs and cap
 echo   repo       repository root (default: the current directory)
 exit /b 2
 
@@ -74,6 +77,10 @@ set VICTORY_WINDOW_MAX=1920x1080
 rem Record the pipelines the title creates, so `victory warm --used` can make
 rem them ahead of later runs (one entry per new pipeline; tiny).
 set VICTORY_PIPELINE_BOOK=1
+rem The frame a display change (the in-game phone) presents is saved, with
+rem its pass list and render targets, to cap\ (only that frame).
+set "VICTORY_CAPTURE=%CAP%"
+set "VICTORY_CAPTURE_ONLY=1"
 
 set "STAMP=%CACHE%\warm.sha"
 for /f %%H in ('powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%EXE%').Hash.ToLower()"') do set "SHA=%%H"

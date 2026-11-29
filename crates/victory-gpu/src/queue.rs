@@ -666,6 +666,54 @@ struct RetailPlane {
 #[cfg(windows)]
 const _: () = assert!(size_of::<RetailPlane>() == 72);
 
+/// Says, when the number of presented planes changes (and at the first
+/// present), what each plane's first resource is: size and host format.
+/// This is the line that tells a one-plane game frame from the phone's or a
+/// menu's multi-plane frame (diagnostics only, at info).
+#[cfg(windows)]
+fn log_planes(planes: u32, parameters: *const Plane, frame: u64) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static LAST: AtomicU32 = AtomicU32::new(u32::MAX);
+    let now = planes.min(255) | (u32::from(crate::compose::on()) << 8);
+    if LAST.swap(now, Ordering::Relaxed) == now {
+        return;
+    }
+    let mut seen = Vec::new();
+    if !parameters.is_null() {
+        for i in 0..planes.min(8) {
+            // The retail PresentX plane stride is 72 bytes.
+            // SAFETY: the title passes `planes` plane descriptions.
+            let at = unsafe { parameters.cast::<u8>().add(i as usize * 72) };
+            let mut prefix = [0; size_of::<Plane>()];
+            if !crate::host::read_into(at.cast(), &mut prefix) {
+                break;
+            }
+            // SAFETY: the prefix has the C layout above and its bytes were copied.
+            let plane = unsafe { prefix.as_ptr().cast::<Plane>().read_unaligned() };
+            let resource = (plane.count > 0 && !plane.resources.is_null())
+                .then(|| {
+                    let mut pointer = [0; size_of::<This>()];
+                    crate::host::read_into(plane.resources.cast(), &mut pointer)
+                        .then(|| usize::from_ne_bytes(pointer) as This)
+                })
+                .flatten();
+            let desc = resource
+                .and_then(crate::resource::host_resource)
+                // SAFETY: a live resource.
+                .map(|texture| unsafe { texture.GetDesc() })
+                .map(|d| (d.Width as u32, d.Height, d.Format.0));
+            seen.push((i, resource.is_some(), desc));
+        }
+    }
+    tracing::info!(
+        planes,
+        frame,
+        compose = crate::compose::on(),
+        seen = ?seen,
+        "presented planes changed"
+    );
+}
+
 /// Whether the second plane of a present is shown over the first
 /// (`VICTORY_PLANES=1`, [`crate::compose::on`]). Says once, either way, that
 /// the title presents more than one plane and what the second one is.
@@ -944,6 +992,8 @@ extern "system" fn present(
         release_held(forces());
     }
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
+    #[cfg(windows)]
+    log_planes(planes, plane_parameters, frame);
     if frame.is_power_of_two() {
         let (draws, dispatches) = crate::list::take_counts();
         #[cfg(windows)]
@@ -1285,7 +1335,36 @@ const fn queue_table(newer: bool) -> [*const (); 36] {
         f[if newer { newer_slot(slot) } else { slot }] = method;
         i += 1;
     }
+    // Slot 0xb8/0xc0 of a newer queue: SuspendX/ResumeX. The title's
+    // display path (title+0x2490080, the phone and mode switches) calls
+    // SuspendX before code that must see the card idle, then ResumeX.
+    f[0xb8 / 8] = suspend as *const ();
+    f[0xc0 / 8] = resume as *const ();
     f
+}
+
+/// `SuspendX`: what the title does to the queue before it changes what the
+/// card shows (the in-game phone, a display mode). The console's queue
+/// stops running new work until `ResumeX`; ours is synchronous, so waiting
+/// for every submission made so far is the part that matters.
+extern "system" fn suspend(_: This, _flags: u32) -> HRESULT {
+    behind::drain();
+    crate::host::settle_for_fence();
+    // With VICTORY_CAPTURE set, the frame this display change presents is
+    // traced (its ops and targets): the phone's own pass, without knowing
+    // its frame number beforehand.
+    #[cfg(feature = "diagnostics")]
+    if crate::capture::folder().is_some() {
+        let frame = presented() + 1;
+        tracing::info!(frame, "display change (SuspendX): capturing the next presented frame");
+        crate::capture::force();
+    }
+    S_OK
+}
+
+/// `ResumeX`: the queue never stopped.
+extern "system" fn resume(_: This) -> HRESULT {
+    S_OK
 }
 
 static FUNCTIONS: Table<36> = Table(queue_table(false));
