@@ -1350,6 +1350,11 @@ const fn queue_table(newer: bool) -> [*const (); 36] {
 extern "system" fn suspend(_: This, _flags: u32) -> HRESULT {
     behind::drain();
     crate::host::settle_for_fence();
+    // With VICTORY_CAPTURE set, the frame this display change presents is
+    // traced (its ops and targets): the phone's own pass, without knowing
+    // its frame number beforehand.
+    #[cfg(feature = "diagnostics")]
+    crate::capture::force();
     S_OK
 }
 

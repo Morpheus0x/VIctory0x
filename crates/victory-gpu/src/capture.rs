@@ -16,9 +16,28 @@ pub(crate) fn folder() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
+/// The frame a capture was forced for (see [`force`]): 0 for none.
+static FORCED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Captures the next presented frame (and the one after it) when a capture
+/// folder is set: called from the display path (`queue::suspend`, the
+/// in-game phone and display mode changes) so the frame that changes what
+/// is shown is traced without knowing its number in advance.
+pub(crate) fn force() {
+    if folder().is_none() {
+        return;
+    }
+    let frame = crate::queue::presented() + 1;
+    FORCED.store(frame, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Frames listed in `VICTORY_CAPTURE_FRAMES` (comma-separated): saved
 /// too, and their draws traced at debug level.
 pub(crate) fn listed(n: u64) -> bool {
+    let forced = FORCED.load(std::sync::atomic::Ordering::Relaxed);
+    if forced != 0 && n >= forced && n <= forced + 1 {
+        return true;
+    }
     static LIST: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
     let named = LIST
         .get_or_init(|| {
