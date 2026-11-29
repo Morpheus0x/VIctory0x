@@ -4915,11 +4915,15 @@ fn same_placed_texture(a: &View, b: &View) -> bool {
     }
 }
 
-/// A shader view of a texture the title placed in memory itself, as a view
-/// of the resource made for that memory (on first use).
+/// A view (shader or unordered access) of a texture the title placed in
+/// memory itself, as a view of the resource made for that memory (on first
+/// use). An unordered access view becomes the same `View::Unordered` a view
+/// of a resource object makes, so shaders write the host texture the title
+/// reads instead of a null UAV: the writes used to be dropped (port of
+/// Marvisak/VIctory 61bfc773, "GPU: mirror placed unordered texture views").
 pub(crate) fn placed_texture(view: &View) -> Option<View> {
     const BUFFER: u32 = 1;
-    let View::Placed(false, resource, desc) = view else {
+    let View::Placed(unordered, resource, desc) = view else {
         return None;
     };
     if resource[0] == BUFFER {
@@ -4927,8 +4931,16 @@ pub(crate) fn placed_texture(view: &View) -> Option<View> {
     }
     let address = u64::from(desc[10]) | u64::from(desc[11]) << 32;
     let texture = crate::resource::texture_at(address, resource)?;
-    crate::resource::want_level(texture, crate::resource::first_mip(desc));
-    Some(View::Shader(texture as usize, desc[..10].try_into().ok()))
+    if !*unordered {
+        // A read of a tiled texture needs the level its view shows.
+        crate::resource::want_level(texture, crate::resource::first_mip(desc));
+    }
+    let desc = desc[..10].try_into().ok();
+    Some(if *unordered {
+        View::Unordered(texture as usize, 0, desc)
+    } else {
+        View::Shader(texture as usize, desc)
+    })
 }
 
 /// A null view of the kind `view` is, for a slot whose view the host
