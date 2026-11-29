@@ -1,13 +1,12 @@
 @echo off
-rem Runs victory.exe with one path: the victory-data folder that holds
-rem cache\, data\ (saves), logs\ and cap\. The game is in that folder's
-rem parent; the repository is this script's folder.
+rem Runs victory.exe with one path: the game folder. victory0x-data\ under
+rem it holds cache\, data\ (saves), logs\ and cap\; the repository is this
+rem script's folder.
 setlocal EnableExtensions
 if "%~1"=="" goto usage
-set "DATA=%~1"
-for %%I in ("%DATA%\.") do set "DATA=%%~fI"
-set "GAMEDIR=%DATA%\.."
-for %%I in ("%GAMEDIR%") do set "GAMEDIR=%%~fI"
+set "GAMEDIR=%~1"
+for %%I in ("%GAMEDIR%\.") do set "GAMEDIR=%%~fI"
+set "DATA=%GAMEDIR%\victory0x-data"
 set "GAME=%GAMEDIR%\game_scarlett_master.exe"
 set "REPO=%~dp0"
 for %%I in ("%REPO%.") do set "REPO=%%~fI"
@@ -18,14 +17,14 @@ set "CAP=%DATA%\cap"
 set "EXE=%REPO%\target\diag\victory.exe"
 
 if not exist "%GAME%" (
-  echo [!] game_scarlett_master.exe not found in %GAMEDIR% - that is the folder above %DATA%
+  echo [!] game_scarlett_master.exe not found in %GAMEDIR%
   exit /b 2
 )
 if not exist "%EXE%" (
   echo [!] %EXE% not found - run build.bat first
   exit /b 2
 )
-for %%D in ("%CACHE%" "%DATADIR%" "%LOGS%" "%CAP%") do if not exist "%%~D" mkdir "%%~D"
+for %%D in ("%DATA%" "%CACHE%" "%DATADIR%" "%LOGS%" "%CAP%") do if not exist "%%~D" mkdir "%%~D"
 set "BRANCH=dev"
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%T"
 set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
@@ -33,10 +32,10 @@ set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
 goto body
 
 :usage
-echo usage: %~nx0 ^<victory-data^>
+echo usage: %~nx0 ^<game-dir^>
 echo.
-echo   victory-data   folder holding cache\, data\, logs\ and cap\
-echo                  (the game is in its parent folder)
+echo   game-dir   folder holding game_scarlett_master.exe
+echo              (victory0x-data\ under it holds cache\, data\, logs\, cap\)
 exit /b 2
 
 :body
