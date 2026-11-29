@@ -31,6 +31,36 @@ pub(crate) fn force() {
     FORCED.store(frame, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// F9 with a capture folder: captures the next presented frame, for a
+/// display state the title does not announce through the queue (the in-game
+/// phone). Logs `F9: capturing the next presented frame`.
+#[cfg(all(windows, feature = "diagnostics"))]
+pub(crate) fn hotkey() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if folder().is_none() {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("capture hotkey".into())
+            .spawn(|| {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F9};
+                let mut was = false;
+                loop {
+                    // SAFETY: plain key state read.
+                    let down = unsafe { GetAsyncKeyState(i32::from(VK_F9)) } < 0;
+                    if down && !was {
+                        tracing::info!("F9: capturing the next presented frame");
+                        force();
+                    }
+                    was = down;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+        let _ = spawned;
+    });
+}
+
 /// Frames listed in `VICTORY_CAPTURE_FRAMES` (comma-separated): saved
 /// too, and their draws traced at debug level.
 pub(crate) fn listed(n: u64) -> bool {
