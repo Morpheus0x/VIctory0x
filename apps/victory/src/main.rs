@@ -247,6 +247,10 @@ fn play_defaults() {
         ("VICTORY_THIN", "1"),
         ("VICTORY_JOIN_PARTS", "8"),
         ("VICTORY_UPLOAD_AHEAD", "1"),
+        // The pipelines the title creates are written down, so later runs
+        // (and `victory warm --used`, which `run` calls itself now) can make
+        // them before a draw needs one.
+        ("VICTORY_PIPELINE_BOOK", "1"),
     ];
     for &(name, value) in ON {
         if std::env::var_os(name).is_none() {
