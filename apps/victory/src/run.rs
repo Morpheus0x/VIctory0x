@@ -53,15 +53,26 @@ fn warm_cache(cfg: &victory_core::Config) {
         return;
     }
     let Ok(me) = std::env::current_exe() else { return };
-    // `run.bat`'s stamp: <sha256 of victory.exe>_<port switches>, in
-    // <cache>\warm.sha. A launcher-warmed cache is therefore not warmed
-    // again by the exe, and the other way round.
+    // Two stamps say the cache is warm, so that either path spares the
+    // other: `warm-translator.txt` (written by `victory shaders`, for the
+    // translator version, shared by every build) and `run.bat`'s
+    // `warm.sha` (<sha256 of victory.exe>_<port switches>, for that exe).
+    let marker = cfg.cache_dir.join("warm-translator.txt");
     let stamp = cfg.cache_dir.join("warm.sha");
     let key = warm_key(&me);
-    let warm_shaders = std::fs::read_to_string(&stamp)
-        .map(|old| old.trim() != key)
-        .unwrap_or(true);
-    if warm_shaders {
+    let translator = victory_shader::TRANSLATOR_VERSION;
+    let by_translator = std::fs::read_to_string(&marker)
+        .ok()
+        .and_then(|old| old.trim().parse::<u32>().ok())
+        == Some(translator);
+    let by_launcher = std::fs::read_to_string(&stamp)
+        .ok()
+        .is_some_and(|old| old.trim() == key);
+    if by_launcher && !by_translator {
+        // run.bat warmed this exe's cache; say so for the other builds too.
+        let _ = std::fs::write(&marker, format!("{translator}\n"));
+    }
+    if !by_translator && !by_launcher {
         let Some(game) = cfg.game_dir.as_deref() else {
             eprintln!("VIctory: no game directory configured; the shader cache is not warmed");
             return;
