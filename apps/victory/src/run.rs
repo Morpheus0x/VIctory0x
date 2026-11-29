@@ -39,6 +39,91 @@ fn check_cpu_features() -> Result<()> {
     check_cpu_features_with(has_avx2, skip.as_deref())
 }
 
+/// Warm what `run.bat` warms before the title starts: the shader cache (all
+/// of it, once per build of this exe) and the pipelines earlier runs
+/// recorded. Both are this exe's own commands in child processes, exactly
+/// what the launcher runs, so a bare
+/// `victory.exe --cache-dir <dir> --data-dir <dir>` does not sit on a black
+/// screen while the title translates shaders and makes pipelines. Neither
+/// is fatal (`VICTORY_SKIP_WARM=1` skips both): without them the title
+/// translates and compiles on demand.
+#[cfg(windows)]
+fn warm_cache(cfg: &victory_core::Config) {
+    if std::env::var_os("VICTORY_SKIP_WARM").is_some_and(|v| v == "1") {
+        return;
+    }
+    let Ok(me) = std::env::current_exe() else { return };
+    // `run.bat`'s stamp: <sha256 of victory.exe>_<port switches>, in
+    // <cache>\warm.sha. A launcher-warmed cache is therefore not warmed
+    // again by the exe, and the other way round.
+    let stamp = cfg.cache_dir.join("warm.sha");
+    let key = warm_key(&me);
+    let warm_shaders = std::fs::read_to_string(&stamp)
+        .map(|old| old.trim() != key)
+        .unwrap_or(true);
+    if warm_shaders {
+        let Some(game) = cfg.game_dir.as_deref() else {
+            eprintln!("VIctory: no game directory configured; the shader cache is not warmed");
+            return;
+        };
+        let path = if game.join("shaders.rpf").exists() {
+            game.join("shaders.rpf")
+        } else {
+            game.to_path_buf()
+        };
+        println!("VIctory: warming the shader cache (once per build; this can take minutes)");
+        match std::process::Command::new(&me)
+            .arg("shaders")
+            .arg(&path)
+            .status()
+        {
+            Ok(status) if status.success() => {
+                let _ = std::fs::write(&stamp, format!("{key}\n"));
+            }
+            Ok(_) => eprintln!(
+                "VIctory: the shader warm-up failed; the title translates shaders on demand"
+            ),
+            Err(e) => eprintln!("VIctory: could not start the shader warm-up: {e}"),
+        }
+    }
+    if cfg.cache_dir.join("pipelines").join("known-pipelines.bin").exists() {
+        println!("VIctory: warming the pipelines earlier runs recorded");
+        if let Err(e) = std::process::Command::new(&me)
+            .args(["warm", "--used"])
+            .status()
+        {
+            eprintln!("VIctory: could not start the pipeline warm-up: {e}");
+        }
+    }
+}
+
+/// The stamp `run.bat` writes after `victory shaders`: the SHA-256 of
+/// victory.exe and the renderer-port switches that change translation.
+#[cfg(windows)]
+fn warm_key(me: &Path) -> String {
+    use sha2::Digest;
+    let hash = std::fs::read(me)
+        .map(|bytes| sha2::Sha256::digest(&bytes))
+        .map(|digest| {
+            digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    let ports: String = [
+        "VICTORY_PORT_CONSTANTS",
+        "VICTORY_PORT_DESCRIPTORS",
+        "VICTORY_PORT_CBV",
+        "VICTORY_PORT_GUARD",
+        "VICTORY_PORT_JOURNAL",
+    ]
+    .iter()
+    .map(|name| std::env::var(name).unwrap_or_default())
+    .collect();
+    format!("{hash}_{ports}")
+}
+
 #[cfg(windows)]
 pub fn run(
     exe: &Path,
@@ -57,6 +142,9 @@ pub fn run(
     // A title that relaunched itself: the old process must be gone first.
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;
+    if execute {
+        warm_cache(&cfg);
+    }
     let fsr = fsr_4k::FsrPreset::requested()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let mut prepared = victory_loader::prepare(&original)?;
