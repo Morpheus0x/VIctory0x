@@ -27,7 +27,11 @@ if not exist "%EXE%" (
   exit /b 2
 )
 for %%D in ("%DATA%" "%CACHE%" "%DATADIR%" "%LOGS%" "%CAP%") do if not exist "%%~D" mkdir "%%~D"
-set "BRANCH=dev"
+set "BRANCH="
+for /f "delims=" %%b in ('git -C "%REPO%" rev-parse --abbrev-ref HEAD 2^>nul') do set "BRANCH=%%b"
+if /i "%BRANCH%"=="HEAD" for /f "delims=" %%b in ('git -C "%REPO%" rev-parse --short HEAD 2^>nul') do set "BRANCH=detached-%%b"
+if not defined BRANCH set "BRANCH=unknown"
+set "BRANCH=%BRANCH:/=-%"
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%T"
 set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
 

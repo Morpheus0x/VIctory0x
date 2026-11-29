@@ -32,17 +32,29 @@ if /i "%BRANCH%"=="HEAD" (
   echo [!] detached HEAD - building the checkout as it is
   goto update-done
 )
-git -C "%REPO%" rev-parse --abbrev-ref "@{u}" >nul 2>nul
-if errorlevel 1 (
-  echo      %BRANCH% has no upstream - rebasing it onto origin/%BRANCH%
-  git -C "%REPO%" fetch --quiet origin
-  if errorlevel 1 goto update-failed
-  git -C "%REPO%" rebase --autostash "origin/%BRANCH%"
-) else (
-  git -C "%REPO%" pull --rebase --autostash --quiet
-)
+set "BEFORE="
+for /f "delims=" %%h in ('git -C "%REPO%" rev-parse --short HEAD 2^>nul') do set "BEFORE=%%h"
+echo      branch %BRANCH%, HEAD %BEFORE%
+rem The branch's own ref on origin, not whatever upstream `git pull` was
+rem pointed at (a stale or different remote made it report "up to date"
+rem while origin/%BRANCH% had moved on).
+echo      fetching origin/%BRANCH%
+git -C "%REPO%" fetch --prune origin "%BRANCH%"
 if errorlevel 1 goto update-failed
-echo      %BRANCH% is up to date with its remote
+git -C "%REPO%" rev-parse --verify --quiet "origin/%BRANCH%" >nul
+if errorlevel 1 (
+  echo [!] origin has no branch %BRANCH%
+  goto update-failed
+)
+git -C "%REPO%" rebase --autostash "origin/%BRANCH%"
+if errorlevel 1 goto update-failed
+set "AFTER="
+for /f "delims=" %%h in ('git -C "%REPO%" rev-parse --short HEAD 2^>nul') do set "AFTER=%%h"
+if /i "%BEFORE%"=="%AFTER%" (
+  echo      %BRANCH% already at origin/%BRANCH% (%AFTER%)
+) else (
+  echo      %BRANCH% updated %BEFORE% -^> %AFTER%
+)
 goto update-done
 :update-failed
 echo [!] could not update %BRANCH% from its remote - solve it (git status), then build again
