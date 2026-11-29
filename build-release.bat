@@ -1,16 +1,25 @@
 @echo off
-rem Builds the shipping victory.exe: release profile, no diagnostics feature,
-rem symbols stripped, staged with the D3D12 runtime in target\release-ship.
-rem Copy the CONTENTS of that folder (victory.exe and D3D12\) to the game
-rem directory, then run:
+rem Builds and deploys the shipping victory.exe to a game directory:
+rem   build-release.bat <game-dir> [repo]
+rem <game-dir> holds game_scarlett_master.exe. The build is the release
+rem profile, no diagnostics feature, symbols stripped; victory.exe and the
+rem D3D12 runtime folder are written into <game-dir>, replacing the previous
+rem ones. Run it there with cache and data dirs:
 rem   victory.exe --cache-dir <dir> --data-dir <dir>
 rem (the title beside victory.exe is run; cache and data are the only paths
-rem a shipping build needs).
+rem a shipping build needs). The repository defaults to the current directory.
 setlocal EnableExtensions
-set "REPO=%~1"
+set "GAMEDIR=%~1"
+if not defined GAMEDIR goto usage
+for %%I in ("%GAMEDIR%\.") do set "GAMEDIR=%%~fI"
+if not exist "%GAMEDIR%\game_scarlett_master.exe" (
+  echo [!] game_scarlett_master.exe not found in %GAMEDIR%
+  goto fail
+)
+set "REPO=%~2"
 if not defined REPO set "REPO=%CD%"
 if not exist "%REPO%\Cargo.toml" (
-  echo [!] no Cargo.toml in %REPO% - run this from the repository, or pass it as the first argument
+  echo [!] no Cargo.toml in %REPO% - run this from the repository, or pass it as the second argument
   goto fail
 )
 where cargo >nul 2>nul
@@ -18,8 +27,18 @@ if errorlevel 1 (
   echo [!] cargo is not on PATH - install Rust from https://rustup.rs
   goto fail
 )
+goto build
 
-echo [1/3] pulling the current branch from its remote
+:usage
+echo usage: %~nx0 ^<game-dir^> [repo]
+echo.
+echo   game-dir   folder holding game_scarlett_master.exe (deploy target)
+echo   repo       repository root (default: the current directory)
+exit /b 2
+
+:build
+
+echo [1/4] pulling the current branch from its remote
 where git >nul 2>nul
 if errorlevel 1 (
   echo [!] git is not on PATH - building the checkout as it is
@@ -47,7 +66,7 @@ echo [!] could not update %BRANCH% from its remote - solve it (git status), then
 goto fail
 :update-done
 
-echo [2/3] building victory.exe (release, no diagnostics, symbols stripped)
+echo [2/4] building victory.exe (release, no diagnostics, symbols stripped)
 rem The D3D12 Agility SDK runtime, beside the executable (Windows 10 needs it)
 cargo run --quiet --manifest-path "%REPO%\Cargo.toml" -p xtask -- agility
 if errorlevel 1 (
@@ -61,32 +80,34 @@ if errorlevel 1 (
   goto fail
 )
 
-echo [3/3] staging the shipping folder
+echo [3/4] checking the build
 set "EXE=%REPO%\target\release\victory.exe"
 if not exist "%EXE%" (
   echo [!] cargo reported success but %EXE% is missing
   goto fail
 )
-set "SHIP=%REPO%\target\release-ship"
-if exist "%SHIP%" rmdir /s /q "%SHIP%"
-mkdir "%SHIP%"
-copy /y "%EXE%" "%SHIP%\victory.exe" >nul
-if errorlevel 1 (
-  echo [!] could not copy victory.exe to %SHIP%
+if not exist "%REPO%\target\release\D3D12\D3D12Core.dll" (
+  echo [!] no target\release\D3D12\D3D12Core.dll - Windows 10 needs the Agility runtime
   goto fail
 )
-if exist "%REPO%\target\release\D3D12" (
-  xcopy /e /i /y /q "%REPO%\target\release\D3D12" "%SHIP%\D3D12" >nul
+
+echo [4/4] deploying to %GAMEDIR%
+if /i not "%EXE%"=="%GAMEDIR%\victory.exe" (
+  copy /y "%EXE%" "%GAMEDIR%\victory.exe" >nul
   if errorlevel 1 (
-    echo [!] could not copy the D3D12 runtime to %SHIP%
+    echo [!] could not write %GAMEDIR%\victory.exe - close the game and try again
     goto fail
   )
-) else (
-  echo [!] no target\release\D3D12 - Windows 10 will refuse the D3D12 runtime
+)
+xcopy /e /i /y /q "%REPO%\target\release\D3D12" "%GAMEDIR%\D3D12" >nul
+if errorlevel 1 (
+  echo [!] could not write %GAMEDIR%\D3D12
+  goto fail
 )
 echo.
-echo [OK] RELEASE BUILD SUCCEEDED
-echo      %SHIP%\victory.exe  (copy it and the D3D12 folder to the game directory)
+echo [OK] RELEASE BUILD DEPLOYED
+echo      %GAMEDIR%\victory.exe  (+ D3D12\)
+echo      run: victory.exe --cache-dir ^<dir^> --data-dir ^<dir^>
 echo.
 pause
 endlocal & exit /b 0
