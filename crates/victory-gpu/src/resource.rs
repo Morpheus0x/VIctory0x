@@ -3128,32 +3128,6 @@ pub(crate) fn texture_held(resource: This) -> Option<(u32, crate::texture::Diges
     *made_copy(resource)?.holds.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A placed texture already made whose description is `desc`, whatever
-/// address it was made at: for views the title hands us with no address
-/// (word 10 and 11 of the view description zero), which cannot be looked
-/// up by address. `None` when none or more than one fits.
-#[cfg(windows)]
-pub(crate) fn texture_for_desc(desc: &[u32; 14]) -> Option<This> {
-    let mut key = *desc;
-    key[1] = 0;
-    key[13] = 0;
-    let map = PLACED_TEXTURES.lock().unwrap_or_else(|e| e.into_inner());
-    let mut found: Option<This> = None;
-    for ((_, made_desc), made) in map.iter() {
-        let mut other = *made_desc;
-        other[1] = 0;
-        other[13] = 0;
-        if other != key {
-            continue;
-        }
-        match found {
-            Some(seen) if seen != *made as This => return None,
-            _ => found = Some(*made as This),
-        }
-    }
-    found
-}
-
 /// The resource for a texture placed at `address` with the resource
 /// description `desc` (as words), made on first use.
 #[cfg(windows)]
