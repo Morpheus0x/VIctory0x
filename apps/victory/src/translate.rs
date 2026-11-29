@@ -490,6 +490,12 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>, list: Option<PathBuf
         println!("  {n:>5}  {why}  (e.g. {hash})");
     }
     println!("{scan}");
+    // A cache warmed for this translator: `victory run` on an exe started
+    // without run.bat checks this instead of translating everything again.
+    let _ = std::fs::write(
+        cfg.cache_dir.join("warm-translator.txt"),
+        format!("{}\n", victory_shader::TRANSLATOR_VERSION),
+    );
     Ok(())
 }
 
