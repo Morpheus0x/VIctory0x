@@ -722,7 +722,6 @@ dependencies = [
  "blake3",
  "clap",
  "memchr",
- "sha2",
  "tempfile",
  "tracing",
  "victory-core",
