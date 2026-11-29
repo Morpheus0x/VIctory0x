@@ -53,26 +53,16 @@ fn warm_cache(cfg: &victory_core::Config) {
         return;
     }
     let Ok(me) = std::env::current_exe() else { return };
-    // Two stamps say the cache is warm, so that either path spares the
-    // other: `warm-translator.txt` (written by `victory shaders`, for the
-    // translator version, shared by every build) and `run.bat`'s
-    // `warm.sha` (<sha256 of victory.exe>_<port switches>, for that exe).
+    // `victory shaders` leaves `warm-translator.txt` with what tells one
+    // warmed cache from another (translator version and port switches), so
+    // a cache any build warmed is not warmed again by this one. A launcher
+    // that runs `shaders` itself leaves the same mark.
     let marker = cfg.cache_dir.join("warm-translator.txt");
-    let stamp = cfg.cache_dir.join("warm.sha");
-    let key = warm_key(&me);
-    let translator = victory_shader::TRANSLATOR_VERSION;
-    let by_translator = std::fs::read_to_string(&marker)
-        .ok()
-        .and_then(|old| old.trim().parse::<u32>().ok())
-        == Some(translator);
-    let by_launcher = std::fs::read_to_string(&stamp)
-        .ok()
-        .is_some_and(|old| old.trim() == key);
-    if by_launcher && !by_translator {
-        // run.bat warmed this exe's cache; say so for the other builds too.
-        let _ = std::fs::write(&marker, format!("{translator}\n"));
-    }
-    if !by_translator && !by_launcher {
+    let id = crate::translate::warm_id();
+    let warm_shaders = std::fs::read_to_string(&marker)
+        .map(|old| old.trim() != id)
+        .unwrap_or(true);
+    if warm_shaders {
         let Some(game) = cfg.game_dir.as_deref() else {
             eprintln!("VIctory: no game directory configured; the shader cache is not warmed");
             return;
@@ -88,9 +78,7 @@ fn warm_cache(cfg: &victory_core::Config) {
             .arg(&path)
             .status()
         {
-            Ok(status) if status.success() => {
-                let _ = std::fs::write(&stamp, format!("{key}\n"));
-            }
+            Ok(status) if status.success() => {}
             Ok(_) => eprintln!(
                 "VIctory: the shader warm-up failed; the title translates shaders on demand"
             ),
@@ -106,33 +94,6 @@ fn warm_cache(cfg: &victory_core::Config) {
             eprintln!("VIctory: could not start the pipeline warm-up: {e}");
         }
     }
-}
-
-/// The stamp `run.bat` writes after `victory shaders`: the SHA-256 of
-/// victory.exe and the renderer-port switches that change translation.
-#[cfg(windows)]
-fn warm_key(me: &Path) -> String {
-    use sha2::Digest;
-    let hash = std::fs::read(me)
-        .map(|bytes| sha2::Sha256::digest(&bytes))
-        .map(|digest| {
-            digest
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        })
-        .unwrap_or_default();
-    let ports: String = [
-        "VICTORY_PORT_CONSTANTS",
-        "VICTORY_PORT_DESCRIPTORS",
-        "VICTORY_PORT_CBV",
-        "VICTORY_PORT_GUARD",
-        "VICTORY_PORT_JOURNAL",
-    ]
-    .iter()
-    .map(|name| std::env::var(name).unwrap_or_default())
-    .collect();
-    format!("{hash}_{ports}")
 }
 
 #[cfg(windows)]
