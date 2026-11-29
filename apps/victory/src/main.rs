@@ -251,6 +251,12 @@ fn play_defaults() {
         // (and `victory warm --used`, which `run` calls itself now) can make
         // them before a draw needs one.
         ("VICTORY_PIPELINE_BOOK", "1"),
+        // `run.bat`'s stopgap for the title's own ambient, whose probes hold
+        // magenta garbage on AMD and light interiors by the sky: the constant
+        // keeps rooms lit and filters those probes. The window cap is the
+        // launcher's too (the render target does not change).
+        ("VICTORY_AMBIENT", "constant:0.6"),
+        ("VICTORY_WINDOW_MAX", "1920x1080"),
     ];
     for &(name, value) in ON {
         if std::env::var_os(name).is_none() {
