@@ -93,7 +93,7 @@ set VICTORY_CAPTURE_EVERY=30
 rem The phone's own shaders (title hashes): a captured frame lists the
 rem material record and the texture slots these draws read, with what the
 rem title and the host hold there (VICTORY_LIST_SLOTS).
-set VICTORY_LIST_SLOTS=3bfe730f,a5d8f398
+if not defined VICTORY_LIST_SLOTS set VICTORY_LIST_SLOTS=3bfe730f,a5d8f398
 
 set "STAMP=%CACHE%\warm.sha"
 for /f %%H in ('powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%EXE%').Hash.ToLower()"') do set "SHA=%%H"
