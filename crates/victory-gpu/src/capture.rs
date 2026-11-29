@@ -172,10 +172,22 @@ pub(crate) fn wanted(n: u64) -> bool {
     let first = WORLD.load(std::sync::atomic::Ordering::Relaxed);
     let in_world = world_on() && first != u64::MAX && n > first && (n - first).is_multiple_of(8);
     // `VICTORY_CAPTURE_ONLY=1`: just the frames [`force`] or
-    // `VICTORY_CAPTURE_FRAMES` named, not every power-of-two frame too.
+    // `VICTORY_CAPTURE_FRAMES` named, and every `VICTORY_CAPTURE_EVERY`
+    // frames (a picture, no target dumps: those stay on the named frames),
+    // not every power-of-two frame too.
     static ONLY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let only = *ONLY.get_or_init(|| std::env::var_os("VICTORY_CAPTURE_ONLY").is_some_and(|v| v == "1"));
-    folder().is_some() && (listed(n) || (!only && (n.is_power_of_two() || before_world || in_world)))
+    static EVERY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let every = *EVERY.get_or_init(|| {
+        std::env::var("VICTORY_CAPTURE_EVERY")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    });
+    folder().is_some()
+        && (listed(n)
+            || (only && every != 0 && n.is_multiple_of(every))
+            || (!only && (n.is_power_of_two() || before_world || in_world)))
 }
 
 /// Saves 8-bit RGBA or BGRA rows (`pitch` bytes apart) as frame `n`.
