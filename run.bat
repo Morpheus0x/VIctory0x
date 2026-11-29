@@ -1,6 +1,8 @@
 @echo off
 rem Runs victory.exe for this baseline. <game-dir> and <data-dir> are required;
 rem the repository is the current directory unless given as the third argument.
+rem A final `cap` argument saves the frame a display change (the in-game
+rem phone) presents, with its pass list and render targets, to <data-dir>\capture.
 setlocal EnableExtensions
 if "%~2"=="" goto usage
 set "GAMEDIR=%~1"
@@ -9,7 +11,11 @@ set "GAME=%GAMEDIR%\game_scarlett_master.exe"
 set "DATA=%~2"
 for %%I in ("%DATA%\.") do set "DATA=%%~fI"
 set "REPO=%~3"
+if /i "%~3"=="cap" set "REPO="
 if not defined REPO set "REPO=%CD%"
+set "CAP="
+if /i "%~3"=="cap" set "CAP=1"
+if /i "%~4"=="cap" set "CAP=1"
 set "CACHE=%DATA%\cache"
 set "DATADIR=%DATA%\data"
 set "LOGS=%DATA%\logs"
@@ -31,11 +37,13 @@ set "LOG=%LOGS%\run_%TS%_%BRANCH%.log"
 goto body
 
 :usage
-echo usage: %~nx0 ^<game-dir^> ^<data-dir^> [repo]
+echo usage: %~nx0 ^<game-dir^> ^<data-dir^> [repo^|cap] [cap]
 echo.
 echo   game-dir   folder holding game_scarlett_master.exe
 echo   data-dir   root for cache, data (saves) and logs
 echo   repo       repository root (default: the current directory)
+echo   cap        save the phone/display-change frame and its passes to
+echo              ^<data-dir^>\capture (also works with repo omitted)
 exit /b 2
 
 :body
@@ -74,6 +82,13 @@ set VICTORY_WINDOW_MAX=1920x1080
 rem Record the pipelines the title creates, so `victory warm --used` can make
 rem them ahead of later runs (one entry per new pipeline; tiny).
 set VICTORY_PIPELINE_BOOK=1
+rem `cap`: the frame a display change (the phone) presents is saved, with
+rem its pass list and render targets, inside the data root.
+if defined CAP (
+  set "VICTORY_CAPTURE=%DATA%\capture"
+  if not exist "%VICTORY_CAPTURE%" mkdir "%VICTORY_CAPTURE%"
+  echo [cap] frames and pass lists to %VICTORY_CAPTURE%
+)
 
 set "STAMP=%CACHE%\warm.sha"
 for /f %%H in ('powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%EXE%').Hash.ToLower()"') do set "SHA=%%H"
