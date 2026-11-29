@@ -39,63 +39,6 @@ fn check_cpu_features() -> Result<()> {
     check_cpu_features_with(has_avx2, skip.as_deref())
 }
 
-/// Warm what `run.bat` warms before the title starts: the shader cache (all
-/// of it, once per build of this exe) and the pipelines earlier runs
-/// recorded. Both are this exe's own commands in child processes, exactly
-/// what the launcher runs, so a bare
-/// `victory.exe --cache-dir <dir> --data-dir <dir>` does not sit on a black
-/// screen while the title translates shaders and makes pipelines. Neither
-/// is fatal (`VICTORY_SKIP_WARM=1` skips both): without them the title
-/// translates and compiles on demand.
-#[cfg(windows)]
-fn warm_cache(cfg: &victory_core::Config) {
-    if std::env::var_os("VICTORY_SKIP_WARM").is_some_and(|v| v == "1") {
-        return;
-    }
-    let Ok(me) = std::env::current_exe() else { return };
-    // `victory shaders` leaves `warm-translator.txt` with what tells one
-    // warmed cache from another (translator version and port switches), so
-    // a cache any build warmed is not warmed again by this one. A launcher
-    // that runs `shaders` itself leaves the same mark.
-    let marker = cfg.cache_dir.join("warm-translator.txt");
-    let id = crate::translate::warm_id();
-    let warm_shaders = std::fs::read_to_string(&marker)
-        .map(|old| old.trim() != id)
-        .unwrap_or(true);
-    if warm_shaders {
-        let Some(game) = cfg.game_dir.as_deref() else {
-            eprintln!("VIctory: no game directory configured; the shader cache is not warmed");
-            return;
-        };
-        let path = if game.join("shaders.rpf").exists() {
-            game.join("shaders.rpf")
-        } else {
-            game.to_path_buf()
-        };
-        println!("VIctory: warming the shader cache (once per build; this can take minutes)");
-        match std::process::Command::new(&me)
-            .arg("shaders")
-            .arg(&path)
-            .status()
-        {
-            Ok(status) if status.success() => {}
-            Ok(_) => eprintln!(
-                "VIctory: the shader warm-up failed; the title translates shaders on demand"
-            ),
-            Err(e) => eprintln!("VIctory: could not start the shader warm-up: {e}"),
-        }
-    }
-    if cfg.cache_dir.join("pipelines").join("known-pipelines.bin").exists() {
-        println!("VIctory: warming the pipelines earlier runs recorded");
-        if let Err(e) = std::process::Command::new(&me)
-            .args(["warm", "--used"])
-            .status()
-        {
-            eprintln!("VIctory: could not start the pipeline warm-up: {e}");
-        }
-    }
-}
-
 #[cfg(windows)]
 pub fn run(
     exe: &Path,
@@ -114,9 +57,6 @@ pub fn run(
     // A title that relaunched itself: the old process must be gone first.
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;
-    if execute {
-        warm_cache(&cfg);
-    }
     let fsr = fsr_4k::FsrPreset::requested()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let mut prepared = victory_loader::prepare(&original)?;
@@ -137,7 +77,7 @@ pub fn run(
         // Select the provider before the first lookup builds the import registry.
         victory_hle::modules::fidelityfx::use_host_dir(dir)
             .map_err(anyhow::Error::msg)
-            .with_context(|| format!("loading the PC FSR upscaler from {}", dir.display()))?;
+            .with_context(|| format!("loading FSR 4.1.2 from {}", dir.display()))?;
         // SAFETY: Windows supports setting the environment across threads.
         // No title code has run or queried DXGI yet.
         unsafe { std::env::set_var("VICTORY_DISPLAY_MODE", "3840x2160") };

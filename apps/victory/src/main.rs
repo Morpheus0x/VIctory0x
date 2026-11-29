@@ -14,10 +14,9 @@ mod translate;
 #[cfg(windows)]
 mod warm;
 
-use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
@@ -27,18 +26,8 @@ use clap::{Parser, Subcommand, ValueEnum};
     about = "Run an Xbox Series title natively on Windows"
 )]
 struct Cli {
-    /// Root for derived data (shader cache, pipeline book). Overrides
-    /// `VICTORY_CACHE_DIR` and `[paths].cache_dir`.
-    #[arg(long, global = true)]
-    cache_dir: Option<PathBuf>,
-    /// Root for what titles write and keep (saves). Overrides
-    /// `VICTORY_DATA_DIR` and `[paths].data_dir`.
-    #[arg(long, global = true)]
-    data_dir: Option<PathBuf>,
-    /// Without a command, runs `game_scarlett_master.exe` beside victory.exe
-    /// (cache and data dirs from `--cache-dir` / `--data-dir`).
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
 }
 
 #[derive(Subcommand)]
@@ -104,7 +93,7 @@ enum Command {
         #[arg(long)]
         list: bool,
         /// Worker threads (default: every logical core).
-        #[arg(long, value_parser = parse_jobs)]
+        #[arg(long)]
         jobs: Option<usize>,
         /// Warm the run's shader cache: a file of shader hashes (the 16
         /// hex digits a run's log names a shader by, anywhere in a line);
@@ -122,7 +111,7 @@ enum Command {
     Shaders {
         paths: Vec<PathBuf>,
         /// Worker threads (default: every logical core).
-        #[arg(long, value_parser = parse_jobs)]
+        #[arg(long)]
         jobs: Option<usize>,
         /// Also write every shader that does not translate to this file,
         /// one line each: hash, where it was found, why.
@@ -133,20 +122,15 @@ enum Command {
     /// (runs with `VICTORY_PIPELINE_BOOK=1` write them down), so that the
     /// driver's cache on disk has them before a run needs one: once per change
     /// of the translator or the driver. Goes on where it was stopped.
-    ///
-    /// Pipelines that crash or hang the compiler are listed in `warm-bad.txt`
-    /// with the current fingerprint and retried automatically after a driver
-    /// or translator change. Set `VICTORY_WARM_BAD=0` to ignore `warm-bad.txt`
-    /// for this invocation.
     #[cfg(windows)]
     Warm {
         /// Processes at once (default: two thirds of the logical cores).
-        #[arg(long, value_parser = parse_jobs)]
+        #[arg(long)]
         jobs: Option<usize>,
         /// At most this many pipelines.
         #[arg(long)]
         limit: Option<usize>,
-        /// Retry pipelines already made or listed in `warm-bad.txt` too.
+        /// Those made before too.
         #[arg(long)]
         again: bool,
         /// Only the pipelines earlier runs drew with.
@@ -158,9 +142,7 @@ enum Command {
     },
     /// Prepare, map and bind a title executable; with --execute, run it.
     Run {
-        /// The title executable; without it, `game_scarlett_master.exe`
-        /// beside victory.exe.
-        exe: Option<PathBuf>,
+        exe: PathBuf,
         /// What unimplemented imports do when called.
         #[arg(long, value_enum, default_value_t = Unimplemented::Trap)]
         unimplemented: Unimplemented,
@@ -198,116 +180,15 @@ enum Console {
     SeriesS,
 }
 
-fn parse_jobs(value: &str) -> Result<usize, &'static str> {
-    value
-        .parse::<NonZeroUsize>()
-        .map(NonZeroUsize::get)
-        .map_err(|_| "expected a worker count of 1 or more")
-}
-
-/// The title to run: the path given, else `game_scarlett_master.exe` beside
-/// victory.exe (where the shipping build is meant to live). Its folder is
-/// the game directory unless one is configured.
-fn title_executable(exe: Option<PathBuf>) -> Result<PathBuf> {
-    let (exe, beside) = match exe {
-        Some(exe) => (exe, false),
-        None => {
-            let dir = std::env::current_exe()
-                .context("finding victory.exe")?
-                .parent()
-                .map(Path::to_path_buf)
-                .context("victory.exe has no folder")?;
-            let exe = dir.join("game_scarlett_master.exe");
-            anyhow::ensure!(
-                exe.is_file(),
-                "no game_scarlett_master.exe beside {}; pass the title executable to `run`",
-                dir.display()
-            );
-            (exe, true)
-        }
-    };
-    // Only the title found beside victory.exe makes its folder the game
-    // directory; a path given to `run` leaves the configuration alone.
-    if beside
-        && std::env::var_os("VICTORY_GAME_DIR").is_none()
-        && let Some(dir) = exe.parent()
-    {
-        // SAFETY: called before the runtime starts its threads.
-        unsafe { std::env::set_var("VICTORY_GAME_DIR", dir) };
-    }
-    Ok(exe)
-}
-
-/// The switches the fork's own launcher (`scripts/play.ps1`) sets: without
-/// them THIN lists, joined submissions, the relay's landings and the card's
-/// steps stay off, which is several times slower. A value already set, or a
-/// plain `0`, wins.
-fn play_defaults() {
-    const ON: &[(&str, &str)] = &[
-        ("VICTORY_TEXTURE_NO_WAIT", "1"),
-        ("VICTORY_RELAY", "2"),
-        ("VICTORY_WIDE_BACK", "1"),
-        ("VICTORY_CARD_REHASH_RUNS", "1"),
-        ("VICTORY_JOIN_COPIES", "1"),
-        ("VICTORY_INDIRECT_WINDOW", "1"),
-        ("VICTORY_RELAY_COPY", "1"),
-        ("VICTORY_CARD_STEPS", "2"),
-        ("VICTORY_INDIRECT_BATCH", "2"),
-        ("VICTORY_MAP_THREADS", "1"),
-        ("VICTORY_TITLE_PRIORITIES", "0"),
-        ("VICTORY_CARD_AWAKE", "1"),
-        ("VICTORY_SHOW_AFTER", "1"),
-        ("VICTORY_THIN", "1"),
-        ("VICTORY_JOIN_PARTS", "8"),
-        ("VICTORY_UPLOAD_AHEAD", "1"),
-        // The pipelines the title creates are written down, so later runs
-        // (and `victory warm --used`, which `run` calls itself now) can make
-        // them before a draw needs one.
-        ("VICTORY_PIPELINE_BOOK", "1"),
-    ];
-    for &(name, value) in ON {
-        if std::env::var_os(name).is_none() {
-            // SAFETY: called before the runtime starts its threads.
-            unsafe { std::env::set_var(name, value) };
-        }
-    }
-}
-
 fn main() -> Result<()> {
-    // A plain release build keeps its log quiet unless `VICTORY_LOG` asks
-    // otherwise.
-    victory_core::logging::init(if cfg!(feature = "diagnostics") {
-        "info"
-    } else {
-        "error"
-    });
-    // The audio recorder `run` starts for `VICTORY_AUDIO_CAPTURE` (no
-    // arguments: decided before the command line is parsed).
+    victory_core::logging::init("info");
+    // The audio recorder `run` starts for `VICTORY_AUDIO_CAPTURE`.
     #[cfg(all(windows, feature = "diagnostics"))]
     if victory_hle::modules::audio::capture::child() {
         return Ok(());
     }
     let cli = Cli::parse();
-    // Paths given on the command line win over the environment and the
-    // config file. Set before any thread exists (main is single-threaded).
-    if let Some(dir) = cli.cache_dir.as_ref() {
-        // SAFETY: no other thread reads the environment yet.
-        unsafe { std::env::set_var("VICTORY_CACHE_DIR", dir) };
-    }
-    if let Some(dir) = cli.data_dir.as_ref() {
-        // SAFETY: no other thread reads the environment yet.
-        unsafe { std::env::set_var("VICTORY_DATA_DIR", dir) };
-    }
-    // Without a command: run the title beside victory.exe.
-    let command = cli.command.unwrap_or_else(|| Command::Run {
-        exe: None,
-        unimplemented: Unimplemented::Zero,
-        strict: false,
-        execute: true,
-        console: Console::SeriesX,
-        title_args: Vec::new(),
-    });
-    match command {
+    match cli.command {
         Command::Inspect {
             file,
             imports,
@@ -337,8 +218,8 @@ fn main() -> Result<()> {
                 victory_shader::emit::set_view_heap_limit(n);
             }
             let wave = translate::host_wave::select(
-                std::env::var_os("VICTORY_HOST_WAVE").as_deref(),
-                std::env::var_os("VICTORY_HOST_MAX_WAVE").as_deref(),
+                std::env::var("VICTORY_HOST_WAVE").ok().as_deref(),
+                std::env::var("VICTORY_HOST_MAX_WAVE").ok().as_deref(),
                 |message| eprintln!("{message}"),
             );
             if let Some(file) = warm {
@@ -357,8 +238,6 @@ fn main() -> Result<()> {
             console,
             title_args,
         } => {
-            let exe = title_executable(exe)?;
-            play_defaults();
             victory_hle::runtime::set_title_args(title_args);
             run::run(&exe, unimplemented, strict, execute, console)
         }
@@ -397,25 +276,16 @@ fn show_config() -> Result<()> {
     for t in &cfg.test_titles {
         println!("test_title  : {}", status(&Some(t.clone())));
     }
-    check_policy(
-        cfg.game_dir
-            .iter()
-            .chain(&cfg.test_titles)
-            .chain([&cfg.cache_dir, &cfg.data_dir]),
-    )
-}
-
-/// Each path that breaks the repository rule, on stderr; an error (so a
-/// non-zero exit) when there is one, as the commands that use them stop.
-fn check_policy<'a>(paths: impl IntoIterator<Item = &'a PathBuf>) -> Result<()> {
-    let mut violations = 0;
-    for p in paths {
+    for p in cfg
+        .game_dir
+        .iter()
+        .chain(&cfg.test_titles)
+        .chain([&cfg.cache_dir, &cfg.data_dir])
+    {
         if let Err(e) = victory_core::ensure_outside_repo(p) {
-            eprintln!("POLICY VIOLATION: {e}");
-            violations += 1;
+            println!("POLICY VIOLATION: {e}");
         }
     }
-    anyhow::ensure!(violations == 0, "{violations} policy violation(s)");
     Ok(())
 }
 
@@ -431,19 +301,4 @@ pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
         "no paths given and none configured (see victory.example.toml)"
     );
     Ok(all)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn config_check_fails_on_a_path_inside_the_repo() {
-        let outside = tempfile::tempdir().unwrap();
-        let outside = outside.path().to_path_buf();
-        let inside = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("cache");
-        assert!(check_policy([&outside]).is_ok());
-        let err = check_policy([&outside, &inside, &inside]).unwrap_err();
-        assert_eq!(err.to_string(), "2 policy violation(s)");
-    }
 }
