@@ -74,12 +74,6 @@ rem Stopgap until the sky-following ambient is ported onto this tree: the
 rem constant beloooo used, instead of the screen-radiance estimate.
 set VICTORY_AMBIENT=constant:0.6
 set VICTORY_WINDOW_MAX=1920x1080
-rem The texture queue was full when the phone opened: "the card has no room
-rem for more; they wait" with ~28,000 textures waiting, the phone's UI among
-rem them. The render-target reserve counted on top of the card's use starved
-rem it; leave a little more of the budget to textures and a smaller reserve.
-set VICTORY_TEXTURE_ROOM_PERCENT=95
-set VICTORY_CARD_ROOM_FOR_TARGETS_MB=512
 rem Record the pipelines the title creates, so `victory warm --used` can make
 rem them ahead of later runs (one entry per new pipeline; tiny).
 set VICTORY_PIPELINE_BOOK=1
