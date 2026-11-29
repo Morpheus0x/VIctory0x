@@ -1335,7 +1335,27 @@ const fn queue_table(newer: bool) -> [*const (); 36] {
         f[if newer { newer_slot(slot) } else { slot }] = method;
         i += 1;
     }
+    // Slot 0xb8/0xc0 of a newer queue: SuspendX/ResumeX. The title's
+    // display path (title+0x2490080, the phone and mode switches) calls
+    // SuspendX before code that must see the card idle, then ResumeX.
+    f[0xb8 / 8] = suspend as *const ();
+    f[0xc0 / 8] = resume as *const ();
     f
+}
+
+/// `SuspendX`: what the title does to the queue before it changes what the
+/// card shows (the in-game phone, a display mode). The console's queue
+/// stops running new work until `ResumeX`; ours is synchronous, so waiting
+/// for every submission made so far is the part that matters.
+extern "system" fn suspend(_: This, _flags: u32) -> HRESULT {
+    behind::drain();
+    crate::host::settle_for_fence();
+    S_OK
+}
+
+/// `ResumeX`: the queue never stopped.
+extern "system" fn resume(_: This) -> HRESULT {
+    S_OK
 }
 
 static FUNCTIONS: Table<36> = Table(queue_table(false));
