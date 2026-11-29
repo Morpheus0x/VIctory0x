@@ -487,11 +487,26 @@ pub fn precompile(paths: Vec<PathBuf>, jobs: Option<usize>, list: Option<PathBuf
     println!("{scan}");
     // A cache warmed for this translator: `victory run` on an exe started
     // without run.bat checks this instead of translating everything again.
-    let _ = std::fs::write(
-        cfg.cache_dir.join("warm-translator.txt"),
-        format!("{}\n", victory_shader::TRANSLATOR_VERSION),
-    );
+    let _ = std::fs::write(cfg.cache_dir.join("warm-translator.txt"), format!("{}\n", warm_id()));
     Ok(())
+}
+
+/// What tells a warmed shader cache from one that needs warming: the
+/// translator version and the renderer-port switches, which change the
+/// translation. Written by [`precompile`] and checked by `run` before the
+/// title starts (`run::warm_cache`).
+pub(crate) fn warm_id() -> String {
+    let ports: String = [
+        "VICTORY_PORT_CONSTANTS",
+        "VICTORY_PORT_DESCRIPTORS",
+        "VICTORY_PORT_CBV",
+        "VICTORY_PORT_GUARD",
+        "VICTORY_PORT_JOURNAL",
+    ]
+    .iter()
+    .map(|name| std::env::var(name).unwrap_or_default())
+    .collect();
+    format!("{}_{ports}", victory_shader::TRANSLATOR_VERSION)
 }
 
 fn translate(
