@@ -283,14 +283,7 @@ fn parse_set(value: Option<&str>, unset: u32, all: u32) -> u32 {
 pub fn translation_fingerprint() -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(env!("VICTORY_SHADER_SOURCE_HASH").as_bytes());
-    // The `diagnostics` feature itself does not change a translation: it
-    // only lets `VICTORY_SHADER_LOOP_LIMIT` set the loop limit, whose value
-    // is keyed below. Keep this byte at 1 in every build, so a plain release
-    // build reuses the translations a diagnostics build already made;
-    // keying the feature itself made the release build translate all 25,790
-    // shaders again on its first run (the long black screen before the
-    // title appears).
-    out.push(1);
+    out.push(u8::from(cfg!(feature = "diagnostics")));
     out.push(u8::from(cfg!(debug_assertions)));
     for name in env!("VICTORY_SHADER_SWITCHES").split(',').filter(|n| !n.is_empty()) {
         out.extend_from_slice(name.as_bytes());
